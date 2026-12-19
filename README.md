@@ -29,13 +29,13 @@ cc -O3 engine/sim_v3.c -lm -o sim_v3
 
 任意两颗间距为 $d < r_{\max}$ 的粒子（归一化距离 $r = d / r_{\max}$），受到的分段线性作用力为：
 
-$$
+```math
 F(r) = \begin{cases}
-\dfrac{r}{\beta} - 1, & r < \beta \quad (\text{近距强排斥，防止粒子重叠塌缩}) \\[8pt]
-M_{c_i, c_j}\left(1 - \dfrac{|2r - 1 - \beta|}{1 - \beta}\right), & \beta \le r < 1 \quad (\text{由 } 6\times 6 \text{ 规则表决定吸引或排斥}) \\[8pt]
+\dfrac{r}{\beta} - 1, & r < \beta \quad (\text{近距强排斥，防止粒子重叠塌缩}) \\[6pt]
+M_{c_i, c_j}\left(1 - \dfrac{|2r - 1 - \beta|}{1 - \beta}\right), & \beta \le r < 1 \quad (\text{由 } 6\times 6 \text{ 规则表决定吸引或排斥}) \\[6pt]
 0, & r \ge 1
 \end{cases}
-$$
+```
 
 - **非对称规则（打破牛顿第三定律）**：矩阵满足 $M_{a,b} \neq M_{b,a}$（例如橘色吸引青色，青色排斥橘色），这是产生自发追逐与集群运动的关键。
 - **速度阻尼衰减**：每步按半衰期 $t_{1/2}$ 对速度乘以 $\mu = 0.5^{\Delta t / t_{1/2}}$，避免非对称系统能量无限发散。
