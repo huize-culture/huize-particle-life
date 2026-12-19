@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>粒子生命 · Particle Life — 慧泽文化开源实时模拟器</title>
+<style>
+  :root {
+    --bg: #05060a;
+    --panel: rgba(14, 16, 24, 0.84);
+    --border: rgba(255, 255, 255, 0.11);
+    --text: #eef1f7;
+    --muted: #8b93a6;
+    --accent: #22d9ff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", system-ui, sans-serif;
+  }
+  #stage {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    background: #000; cursor: crosshair;
+  }
+
+  /* Top subtle brand + HUD toggle */
+  #topbar {
+    position: fixed; top: 14px; left: 16px; right: 16px;
+    display: flex; align-items: center; justify-content: space-between;
+    pointer-events: none; z-index: 20;
+  }
+  .brand {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: 10px;
+    padding: 7px 13px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--border);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+  }
+  .brand .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #22d9ff; box-shadow: 0 0 10px #22d9ff;
+  }
+  .brand .sub { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .top-actions { display: flex; gap: 8px; pointer-events: auto; }
+  .pill-btn {
+    appearance: none; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-radius: 999px; padding: 7px 13px; font-size: 12px;
+    cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  .pill-btn:hover { border-color: rgba(255,255,255,0.28); background: rgba(26,30,44,0.92); }
+  .pill-btn.active { border-color: var(--accent); color: var(--accent); }
+
+  /* Right collapsible control drawer */
+  #panel {
+    position: fixed; top: 58px; right: 16px; bottom: 16px;
+    width: 316px; max-width: calc(100vw - 32px);
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 16px; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    padding: 14px 15px 16px; overflow-y: auto; z-index: 15;
+    display: flex; flex-direction: column; gap: 14px;
+    transition: transform .24s ease, opacity .24s ease;
+  }
+  #panel.hidden { transform: translateX(340px); opacity: 0; pointer-events: none; }
+  #panel::-webkit-scrollbar { width: 5px; }
+  #panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 3px; }
+
+  .sec-title {
+    font-size: 11px; font-weight: 600; color: var(--muted);
+    letter-spacing: 0.06em; text-transform: uppercase;
+    margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .presets {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  }
+  .preset-btn {
+    appearance: none; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.035); color: var(--text);
+    border-radius: 9px; padding: 7px 8px; font-size: 12px;
+    text-align: left; cursor: pointer; transition: all .15s;
+  }
+  .preset-btn:hover { background: rgba(255,255,255,0.09); border-color: rgba(255,255,255,0.22); }
+  .preset-btn.active {
+    background: rgba(34, 217, 255, 0.14); border-color: rgba(34, 217, 255, 0.65); color: #fff;
+  }
+  .preset-btn small { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .preset-btn.active small { color: #9ceeff; }
+
+  /* 6x6 Matrix editor */
+  .matrix-wrap {
+    display: grid; grid-template-columns: 18px repeat(6, 1fr); gap: 4px;
+    align-items: center; user-select: none;
+  }
+  .m-hdr {
+    width: 14px; height: 14px; border-radius: 50%; margin: 0 auto;
+    box-shadow: 0 0 8px currentColor;
+  }
+  .m-cell {
+    height: 34px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.08);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-variant-numeric: tabular-nums; font-weight: 600;
+    cursor: pointer; color: rgba(255,255,255,0.92);
+    transition: transform .08s, border-color .12s;
+  }
+  .m-cell:hover { transform: scale(1.06); border-color: rgba(255,255,255,0.45); z-index: 2; }
+  .matrix-tip { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+
+  /* Sliders */
+  .slider-row { margin-bottom: 9px; }
+  .slider-row:last-child { margin-bottom: 0; }
+  .slider-head {
+    display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px;
+  }
+  .slider-head span:last-child { color: var(--accent); font-variant-numeric: tabular-nums; }
+  input[type=range] {
+    width: 100%; accent-color: var(--accent); cursor: pointer; height: 4px;
+  }
+
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .act-btn {
+    appearance: none; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.05); color: var(--text);
+    border-radius: 9px; padding: 8px 10px; font-size: 12px; font-weight: 500;
+    cursor: pointer; transition: all .15s;
+  }
+  .act-btn:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.28); }
+
+  .footer-note {
+    margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border);
+    font-size: 11px; color: var(--muted); line-height: 1.5;
+  }
+  .stats {
+    position: fixed; left: 16px; bottom: 14px; z-index: 10;
+    font-size: 11px; color: rgba(255,255,255,0.48);
+    font-variant-numeric: tabular-nums; pointer-events: none;
+  }
+
+  @media (max-width: 640px) {
+    .brand .sub { display: none; }
+    #panel { top: auto; left: 10px; right: 10px; bottom: 10px; width: auto; max-height: 58vh; }
+    #panel.hidden { transform: translateY(110%); }
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div id="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <span>粒子生命 · Particle Life</span>
+    <span class="sub">慧泽文化开源版</span>
+  </div>
+  <div class="top-actions">
+    <button id="btnPause" class="pill-btn">暂停</button>
+    <button id="btnTogglePanel" class="pill-btn active">控制面板</button>
+  </div>
+</div>
+
+<div id="panel">
+  <div>
+    <div class="sec-title">
+      <span>视频同款物理预设（实时无缝切换）</span>
+    </div>
+    <div class="presets" id="presetGrid"></div>
+  </div>
+
+  <div>
+    <div class="sec-title">
+      <span>6×6 吸斥力规则表（行受列作用）</span>
+      <span style="font-weight:400;color:#6f788c">绿吸 / 红斥</span>
+    </div>
+    <div class="matrix-wrap" id="matrixGrid"></div>
+    <div class="matrix-tip">左键点击格子增强吸引，右键（或 Shift+点击）增强排斥，鼠标滚轮微调；画面上按住拖动可轻拨粒子。</div>
+  </div>
+
+  <div>
+    <div class="sec-title"><span>物理参数</span></div>
+    <div class="slider-row">
+      <div class="slider-head"><span>粒子总数</span><span id="valN">1400</span></div>
+      <input id="slN" type="range" min="300" max="2200" step="100" value="1400">
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>作用半径 r_max</span><span id="valR">0.125</span></div>
+      <input id="slR" type="range" min="0.06" max="0.24" step="0.005" value="0.125">
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>作用力倍率</span><span id="valF">1.50</span></div>
+      <input id="slF" type="range" min="0.4" max="2.6" step="0.05" value="1.50">
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>阻尼半衰期（越大越滑）</span><span id="valH">0.045</span></div>
+      <input id="slH" type="range" min="0.015" max="0.12" step="0.003" value="0.045">
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>拖尾残影</span><span id="valTrail">0.26</span></div>
+      <input id="slTrail" type="range" min="0.08" max="0.90" step="0.02" value="0.26">
+    </div>
+  </div>
+
+  <div class="btn-row">
+    <button id="btnRandomMatrix" class="act-btn">🎲 随机规则表</button>
+    <button id="btnResetPos" class="act-btn">↺ 重置位置</button>
+    <button id="btnRainbowSpawn" class="act-btn">🌈 彩虹排布</button>
+    <button id="btnZeroMatrix" class="act-btn">⊘ 规则清零</button>
+  </div>
+
+  <div class="footer-note">
+    算法模型致敬 Tom Mohr《Particle Life》与 Jeffrey Ventrella《Clusters》，基于分段线性近距斥力 + 非对称 6×6 规则表 + 速度阻尼衰减构建。<br>
+    手机端也可微信搜「点亮一盏小灯」小程序直接体验。
+  </div>
+</div>
+
+<div class="stats" id="stats">FPS -- · N=1400</div>
+
+<script>
+'use strict';
+
+/* ============================================================================
+   慧泽文化 · 《粒子生命 · Particle Life》开源实时物理引擎
+   - 完全复刻视频版 C99 核心物理公式（Tom Mohr 分段线性引力/斥力场 + 空间网格加速）
+   - 内置视频中实测调优的全部 9 组物理规则表，支持零黑切实时切换与交互微调
+   ============================================================================ */
+
+const PAL = ['#FF4455', '#FF9829', '#FFE14D', '#2AE888', '#22D9FF', '#A770FF'];
+const PAL_RGB = PAL.map(h => {
+  const v = parseInt(h.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+});
+const N_SPECIES = 6;
+const N_MAX = 2200;
+
+const PRESETS = [
+  {
+    id: 'impress', name: '开场群落', sub: '非对称活体游动',
+    rMax: 0.115, beta: 0.34, fscale: 1.45, halfLife: 0.042, spawn: 'random',
+    m: [
+      [ 0.42,  0.86, -0.35, -0.15,  0.22, -0.42],
+      [-0.48,  0.40,  0.84, -0.30, -0.18,  0.25],
+      [ 0.20, -0.45,  0.42,  0.85, -0.32, -0.15],
+      [-0.20,  0.18, -0.48,  0.40,  0.84, -0.34],
+      [-0.32, -0.18,  0.22, -0.46,  0.42,  0.86],
+      [ 0.84, -0.34, -0.18,  0.24, -0.45,  0.40],
+    ]
+  },
+  {
+    id: 'snake', name: '彩虹光蛇', sub: '循环追逐拧成活蛇',
+    rMax: 0.122, beta: 0.32, fscale: 1.42, halfLife: 0.048, spawn: 'rainbow',
+    m: [
+      [ 0.54,  0.88, -0.15, -0.30, -0.30, -0.22],
+      [-0.22,  0.54,  0.88, -0.15, -0.30, -0.30],
+      [-0.30, -0.22,  0.54,  0.88, -0.15, -0.30],
+      [-0.30, -0.30, -0.22,  0.54,  0.88, -0.15],
+      [-0.15, -0.30, -0.30, -0.22,  0.54,  0.88],
+      [ 0.88, -0.15, -0.30, -0.30, -0.22,  0.54],
+    ]
+  },
+  {
+    id: 'cells', name: '发光细胞', sub: '规则 1/4 · 核膜包裹',
+    rMax: 0.132, beta: 0.34, fscale: 1.65, halfLife: 0.038, spawn: 'keep',
+    m: [
+      [ 0.94,  0.35, -0.65, -0.75, -0.55, -0.45],
+      [ 0.90, -0.42,  0.32, -0.55, -0.45, -0.35],
+      [-0.60,  0.72, -0.32, -0.42, -0.35, -0.25],
+      [-0.75, -0.55, -0.42,  0.94,  0.35, -0.65],
+      [-0.55, -0.45, -0.35,  0.90, -0.42,  0.32],
+      [-0.45, -0.35, -0.25, -0.60,  0.72, -0.32],
+    ]
+  },
+  {
+    id: 'vortex', name: '螺旋旋涡', sub: '规则 2/4 · 迁徙鱼群',
+    rMax: 0.155, beta: 0.26, fscale: 1.72, halfLife: 0.062, spawn: 'keep',
+    m: [
+      [ 0.24,  0.95,  0.42, -0.25, -0.55, -0.88],
+      [-0.88,  0.24,  0.95,  0.42, -0.25, -0.55],
+      [-0.55, -0.88,  0.24,  0.95,  0.42, -0.25],
+      [-0.25, -0.55, -0.88,  0.24,  0.95,  0.42],
+      [ 0.42, -0.25, -0.55, -0.88,  0.24,  0.95],
+      [ 0.95,  0.42, -0.25, -0.55, -0.88,  0.24],
+    ]
+  },
+  {
+    id: 'predator', name: '滑翔捕食', sub: '规则 3/4 · 捕食生态',
+    rMax: 0.125, beta: 0.30, fscale: 1.75, halfLife: 0.048, spawn: 'keep',
+    m: [
+      [ 0.65,  0.92, -0.40,  0.86, -0.20, -0.55],
+      [-0.78,  0.55,  0.88, -0.35,  0.40, -0.30],
+      [ 0.82, -0.68,  0.45, -0.30, -0.45,  0.50],
+      [-0.92, -0.55,  0.30,  0.72,  0.85, -0.62],
+      [-0.60, -0.40,  0.45, -0.72,  0.58,  0.90],
+      [ 0.45, -0.35, -0.50,  0.75, -0.78,  0.48],
+    ]
+  },
+  {
+    id: 'lattice', name: '律动晶格', sub: '规则 4/4 · 链条与网',
+    rMax: 0.122, beta: 0.43, fscale: 1.55, halfLife: 0.036, spawn: 'keep',
+    m: [
+      [-0.42,  0.92, -0.58,  0.18, -0.58,  0.76],
+      [ 0.76, -0.42,  0.92, -0.58,  0.18, -0.58],
+      [-0.58,  0.76, -0.42,  0.92, -0.58,  0.18],
+      [ 0.18, -0.58,  0.76, -0.42,  0.92, -0.58],
+      [-0.58,  0.18, -0.58,  0.76, -0.42,  0.92],
+      [ 0.92, -0.58,  0.18, -0.58,  0.76, -0.42],
+    ]
+  },
+  {
+    id: 'cosmos', name: '生命星海', sub: '混沌边缘 · 从容呼吸',
+    rMax: 0.122, beta: 0.34, fscale: 0.92, halfLife: 0.048, spawn: 'keep',
+    m: [
+      [ 0.62,  0.54, -0.26, -0.38,  0.28, -0.14],
+      [ 0.56, -0.24,  0.48, -0.22, -0.18,  0.36],
+      [-0.24,  0.46,  0.28,  0.64, -0.32,  0.22],
+      [-0.34, -0.18, -0.46,  0.34,  0.58, -0.24],
+      [ 0.24, -0.18,  0.36, -0.32,  0.30,  0.62],
+      [-0.14,  0.38,  0.22,  0.30, -0.42, -0.16],
+    ]
+  },
+  {
+    id: 'collapse', name: '坍缩死块', sub: '全表强吸引',
+    rMax: 0.22, beta: 0.14, fscale: 2.20, halfLife: 0.030, spawn: 'keep',
+    m: Array.from({ length: 6 }, () => Array(6).fill(0.96))
+  },
+  {
+    id: 'disperse', name: '冰冷星尘', sub: '全表强排斥',
+    rMax: 0.105, beta: 0.48, fscale: 2.10, halfLife: 0.040, spawn: 'keep',
+    m: Array.from({ length: 6 }, () => Array(6).fill(-0.96))
+  }
+];
+
+const cv = document.getElementById('stage');
+const ctx = cv.getContext('2d', { alpha: false });
+let W = window.innerWidth, H = window.innerHeight, DPR = Math.min(window.devicePixelRatio || 1, 2);
+let WORLD_W = 1.0, WORLD_H = 1.0;
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(W * DPR);
+  cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // Keep unit density consistent across aspect ratios
+  const minSide = Math.min(W, H);
+  WORLD_W = W / minSide;
+  WORLD_H = H / minSide;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+}
+window.addEventListener('resize', () => {
+  const prevW = WORLD_W, prevH = WORLD_H;
+  resize();
+  const sx = WORLD_W / prevW, sy = WORLD_H / prevH;
+  for (let i = 0; i < N_MAX; i++) {
+    px[i] = ((px[i] * sx) % WORLD_W + WORLD_W) % WORLD_W;
+    py[i] = ((py[i] * sy) % WORLD_H + WORLD_H) % WORLD_H;
+  }
+});
+
+// Pre-rendered crisp glowing particle sprites (matches video Style A)
+const SPRITES = PAL_RGB.map(rgb => {
+  const size = 28;
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const g = c.getContext('2d');
+  const h = size * 0.5;
+  const rg = g.createRadialGradient(h, h, 0, h, h, h);
+  rg.addColorStop(0.00, `rgba(${Math.min(255, rgb[0] + 65)},${Math.min(255, rgb[1] + 65)},${Math.min(255, rgb[2] + 65)},1.0)`);
+  rg.addColorStop(0.28, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.96)`);
+  rg.addColorStop(0.48, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.34)`);
+  rg.addColorStop(0.76, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.06)`);
+  rg.addColorStop(1.00, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.0)`);
+  g.fillStyle = rg;
+  g.fillRect(0, 0, size, size);
+  return c;
+});
+
+// Simulation state
+const px = new Float64Array(N_MAX);
+const py = new Float64Array(N_MAX);
+const vx = new Float64Array(N_MAX);
+const vy = new Float64Array(N_MAX);
+const ax = new Float64Array(N_MAX);
+const ay = new Float64Array(N_MAX);
+const sp = new Uint8Array(N_MAX);
+const nextP = new Int32Array(N_MAX);
+let headCell = new Int32Array(4096);
+
+const state = {
+  activeN: 1400,
+  rMax: 0.115,
+  beta: 0.34,
+  fscale: 1.45,
+  halfLife: 0.042,
+  trailAlpha: 0.26,
+  paused: false,
+  presetId: 'impress',
+  m: Array.from({ length: 6 }, () => new Float64Array(6))
+};
+
+function spawnRandom() {
+  for (let i = 0; i < N_MAX; i++) {
+    sp[i] = i % N_SPECIES;
+    px[i] = Math.random() * WORLD_W;
+    py[i] = Math.random() * WORLD_H;
+    vx[i] = 0; vy[i] = 0;
+  }
+}
+
+function spawnRainbow() {
+  const bandH = (WORLD_H * 0.72) / N_SPECIES;
+  const y0 = WORLD_H * 0.14;
+  for (let i = 0; i < N_MAX; i++) {
+    const c = i % N_SPECIES;
+    sp[i] = c;
+    px[i] = WORLD_W * (0.08 + Math.random() * 0.84);
+    py[i] = y0 + c * bandH + Math.random() * (bandH * 0.86);
+    vx[i] = 0; vy[i] = 0;
+  }
+}
+
+function nudgeParticles() {
+  for (let i = 0; i < state.activeN; i++) {
+    vx[i] = vx[i] * 0.35 + (Math.random() - 0.5) * 0.08;
+    vy[i] = vy[i] * 0.35 + (Math.random() - 0.5) * 0.08;
+  }
+}
+
+function applyPreset(preset, forceRespawn = false) {
+  state.presetId = preset.id;
+  state.rMax = preset.rMax;
+  state.beta = preset.beta;
+  state.fscale = preset.fscale;
+  state.halfLife = preset.halfLife;
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) state.m[r][c] = preset.m[r][c];
+  }
+  if (forceRespawn || preset.spawn === 'random') {
+    if (preset.spawn === 'rainbow') spawnRainbow();
+    else spawnRandom();
+  } else if (preset.spawn === 'rainbow') {
+    spawnRainbow();
+  } else {
+    nudgeParticles();
+  }
+  syncUI();
+}
+
+// Mouse / touch interactive gentle swirl
+const pointer = { down: false, x: 0, y: 0, px: 0, py: 0 };
+function setPointer(clientX, clientY) {
+  const minSide = Math.min(W, H);
+  pointer.px = pointer.x;
+  pointer.py = pointer.y;
+  pointer.x = clientX / minSide;
+  pointer.y = clientY / minSide;
+}
+cv.addEventListener('pointerdown', e => {
+  pointer.down = true;
+  setPointer(e.clientX, e.clientY);
+  pointer.px = pointer.x; pointer.py = pointer.y;
+});
+window.addEventListener('pointermove', e => {
+  if (!pointer.down) return;
+  setPointer(e.clientX, e.clientY);
+});
+window.addEventListener('pointerup', () => { pointer.down = false; });
+
+function stepPhysics(dtFrame) {
+  const n = state.activeN;
+  const rMax = state.rMax;
+  const rMax2 = rMax * rMax;
+  const invRmax = 1.0 / rMax;
+  const beta = state.beta;
+  const invBeta = 1.0 / beta;
+  const inv1mb = 1.0 / (1.0 - beta);
+  const substeps = 2;
+  const dt = Math.min(dtFrame, 0.04) / substeps;
+  const mu = Math.pow(0.5, dt / state.halfLife);
+  const forceMul = state.fscale * rMax;
+  const halfW = WORLD_W * 0.5, halfH = WORLD_H * 0.5;
+
+  let gxN = Math.floor(WORLD_W / rMax);
+  let gyN = Math.floor(WORLD_H / rMax);
+  if (gxN < 3) gxN = 3; if (gxN > 48) gxN = 48;
+  if (gyN < 3) gyN = 3; if (gyN > 48) gyN = 48;
+  const totalCells = gxN * gyN;
+  if (headCell.length < totalCells) headCell = new Int32Array(totalCells);
+  const cw = WORLD_W / gxN;
+  const ch = WORLD_H / gyN;
+
+  for (let sub = 0; sub < substeps; sub++) {
+    headCell.fill(-1, 0, totalCells);
+    for (let i = 0; i < n; i++) {
+      let cx = (px[i] / cw) | 0; if (cx < 0) cx = 0; else if (cx >= gxN) cx = gxN - 1;
+      let cy = (py[i] / ch) | 0; if (cy < 0) cy = 0; else if (cy >= gyN) cy = gyN - 1;
+      const cid = cy * gxN + cx;
+      nextP[i] = headCell[cid];
+      headCell[cid] = i;
+    }
+
+    for (let i = 0; i < n; i++) {
+      const xi = px[i], yi = py[i];
+      const row = state.m[sp[i]];
+      let cx = (xi / cw) | 0; if (cx < 0) cx = 0; else if (cx >= gxN) cx = gxN - 1;
+      let cy = (yi / ch) | 0; if (cy < 0) cy = 0; else if (cy >= gyN) cy = gyN - 1;
+      let fxi = 0.0, fyi = 0.0;
+
+      for (let oy = -1; oy <= 1; oy++) {
+        let ny = cy + oy;
+        if (ny < 0) ny += gyN; else if (ny >= gyN) ny -= gyN;
+        const rowOff = ny * gxN;
+        for (let ox = -1; ox <= 1; ox++) {
+          let nx = cx + ox;
+          if (nx < 0) nx += gxN; else if (nx >= gxN) nx -= gxN;
+          for (let j = headCell[rowOff + nx]; j !== -1; j = nextP[j]) {
+            if (i === j) continue;
+            let dx = px[j] - xi;
+            if (dx > halfW) dx -= WORLD_W; else if (dx < -halfW) dx += WORLD_W;
+            let dy = py[j] - yi;
+            if (dy > halfH) dy -= WORLD_H; else if (dy < -halfH) dy += WORLD_H;
+            const d2 = dx * dx + dy * dy;
+            if (d2 > 1e-10 && d2 < rMax2) {
+              const d = Math.sqrt(d2);
+              const r = d * invRmax;
+              const fv = (r < beta)
+                ? (r * invBeta - 1.0)
+                : (row[sp[j]] * (1.0 - Math.abs(2.0 * r - 1.0 - beta) * inv1mb));
+              const id = fv / d;
+              fxi += dx * id;
+              fyi += dy * id;
+            }
+          }
+        }
+      }
+      ax[i] = fxi * forceMul;
+      ay[i] = fyi * forceMul;
+    }
+
+    const dragVx = pointer.down ? (pointer.x - pointer.px) * 14 : 0;
+    const dragVy = pointer.down ? (pointer.y - pointer.py) * 14 : 0;
+    const brushR2 = 0.14 * 0.14;
+
+    for (let i = 0; i < n; i++) {
+      let vxi = vx[i] * mu + ax[i] * dt;
+      let vyi = vy[i] * mu + ay[i] * dt;
+
+      if (pointer.down) {
+        let dx = px[i] - pointer.x;
+        let dy = py[i] - pointer.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < brushR2) {
+          const w = 1 - Math.sqrt(d2) / 0.14;
+          vxi += dragVx * w * 0.25 + dx * w * 0.35;
+          vyi += dragVy * w * 0.25 + dy * w * 0.35;
+        }
+      }
+
+      const s2 = vxi * vxi + vyi * vyi;
+      if (s2 > 0.72 * 0.72) {
+        const sc = 0.72 / Math.sqrt(s2);
+        vxi *= sc; vyi *= sc;
+      }
+      vx[i] = vxi; vy[i] = vyi;
+
+      let nx = px[i] + vxi * dt;
+      let ny = py[i] + vyi * dt;
+      if (nx < 0) nx += WORLD_W; else if (nx >= WORLD_W) nx -= WORLD_W;
+      if (ny < 0) ny += WORLD_H; else if (ny >= WORLD_H) ny -= WORLD_H;
+      px[i] = nx; py[i] = ny;
+    }
+  }
+  pointer.px = pointer.x; pointer.py = pointer.y;
+}
+
+function render() {
+  ctx.fillStyle = `rgba(0, 0, 0, ${state.trailAlpha})`;
+  ctx.fillRect(0, 0, W, H);
+  const scale = Math.min(W, H);
+  const sprSize = Math.max(10, Math.min(18, scale * 0.017));
+  const halfSpr = sprSize * 0.5;
+  ctx.globalCompositeOperation = 'lighter';
+  const n = state.activeN;
+  for (let i = 0; i < n; i++) {
+    ctx.drawImage(SPRITES[sp[i]], px[i] * scale - halfSpr, py[i] * scale - halfSpr, sprSize, sprSize);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/* ==================== UI WIRING ==================== */
+const presetGrid = document.getElementById('presetGrid');
+PRESETS.forEach(p => {
+  const btn = document.createElement('button');
+  btn.className = 'preset-btn';
+  btn.dataset.id = p.id;
+  btn.innerHTML = `${p.name}<small>${p.sub}</small>`;
+  btn.addEventListener('click', () => applyPreset(p, false));
+  presetGrid.appendChild(btn);
+});
+
+const matrixGrid = document.getElementById('matrixGrid');
+const cellEls = [];
+matrixGrid.appendChild(document.createElement('div'));
+for (let c = 0; c < 6; c++) {
+  const dot = document.createElement('div');
+  dot.className = 'm-hdr';
+  dot.style.background = PAL[c];
+  dot.style.color = PAL[c];
+  matrixGrid.appendChild(dot);
+}
+for (let r = 0; r < 6; r++) {
+  const rDot = document.createElement('div');
+  rDot.className = 'm-hdr';
+  rDot.style.background = PAL[r];
+  rDot.style.color = PAL[r];
+  matrixGrid.appendChild(rDot);
+  cellEls[r] = [];
+  for (let c = 0; c < 6; c++) {
+    const cell = document.createElement('div');
+    cell.className = 'm-cell';
+    const tweak = (delta) => {
+      let v = Math.round((state.m[r][c] + delta) * 100) / 100;
+      if (v > 1) v = -1;
+      if (v < -1) v = 1;
+      state.m[r][c] = Math.max(-1, Math.min(1, v));
+      state.presetId = '';
+      syncUI();
+    };
+    cell.addEventListener('click', e => tweak(e.shiftKey ? -0.2 : 0.2));
+    cell.addEventListener('contextmenu', e => { e.preventDefault(); tweak(-0.2); });
+    cell.addEventListener('wheel', e => {
+      e.preventDefault();
+      let v = state.m[r][c] + (e.deltaY < 0 ? 0.1 : -0.1);
+      state.m[r][c] = Math.max(-1, Math.min(1, Math.round(v * 100) / 100));
+      state.presetId = '';
+      syncUI();
+    }, { passive: false });
+    matrixGrid.appendChild(cell);
+    cellEls[r][c] = cell;
+  }
+}
+
+function cellBg(v) {
+  const a = Math.abs(v);
+  if (v >= 0) return `rgba(38, 224, 130, ${(0.08 + a * 0.62).toFixed(2)})`;
+  return `rgba(255, 68, 92, ${(0.08 + a * 0.62).toFixed(2)})`;
+}
+
+const slN = document.getElementById('slN');
+const slR = document.getElementById('slR');
+const slF = document.getElementById('slF');
+const slH = document.getElementById('slH');
+const slTrail = document.getElementById('slTrail');
+
+function syncUI() {
+  document.querySelectorAll('.preset-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.id === state.presetId);
+  });
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) {
+      const v = state.m[r][c];
+      const el = cellEls[r][c];
+      el.textContent = (v >= 0 ? '+' : '') + v.toFixed(1);
+      el.style.background = cellBg(v);
+    }
+  }
+  slN.value = state.activeN; document.getElementById('valN').textContent = state.activeN;
+  slR.value = state.rMax; document.getElementById('valR').textContent = state.rMax.toFixed(3);
+  slF.value = state.fscale; document.getElementById('valF').textContent = state.fscale.toFixed(2);
+  slH.value = state.halfLife; document.getElementById('valH').textContent = state.halfLife.toFixed(3);
+  slTrail.value = state.trailAlpha; document.getElementById('valTrail').textContent = state.trailAlpha.toFixed(2);
+}
+
+slN.addEventListener('input', () => { state.activeN = +slN.value; syncUI(); });
+slR.addEventListener('input', () => { state.rMax = +slR.value; syncUI(); });
+slF.addEventListener('input', () => { state.fscale = +slF.value; syncUI(); });
+slH.addEventListener('input', () => { state.halfLife = +slH.value; syncUI(); });
+slTrail.addEventListener('input', () => { state.trailAlpha = +slTrail.value; syncUI(); });
+
+document.getElementById('btnPause').addEventListener('click', e => {
+  state.paused = !state.paused;
+  e.target.textContent = state.paused ? '继续' : '暂停';
+  e.target.classList.toggle('active', state.paused);
+});
+document.getElementById('btnTogglePanel').addEventListener('click', e => {
+  const hidden = document.getElementById('panel').classList.toggle('hidden');
+  e.target.classList.toggle('active', !hidden);
+});
+document.getElementById('btnRandomMatrix').addEventListener('click', () => {
+  for (let r = 0; r < 6; r++)
+    for (let c = 0; c < 6; c++)
+      state.m[r][c] = Math.round((Math.random() * 2 - 1) * 10) / 10;
+  state.presetId = '';
+  nudgeParticles();
+  syncUI();
+});
+document.getElementById('btnResetPos').addEventListener('click', () => { spawnRandom(); });
+document.getElementById('btnRainbowSpawn').addEventListener('click', () => { spawnRainbow(); });
+document.getElementById('btnZeroMatrix').addEventListener('click', () => {
+  for (let r = 0; r < 6; r++) state.m[r].fill(0);
+  state.presetId = '';
+  syncUI();
+});
+
+// Init & main loop
+resize();
+applyPreset(PRESETS[0], true);
+
+let lastTime = performance.now();
+let frames = 0, fpsTimer = lastTime;
+const statsEl = document.getElementById('stats');
+
+function loop(now) {
+  const dt = (now - lastTime) / 1000;
+  lastTime = now;
+  if (!state.paused) stepPhysics(dt);
+  render();
+
+  frames++;
+  if (now - fpsTimer >= 500) {
+    const fps = Math.round((frames * 1000) / (now - fpsTimer));
+    statsEl.textContent = `FPS ${fps} · N=${state.activeN}`;
+    frames = 0; fpsTimer = now;
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
